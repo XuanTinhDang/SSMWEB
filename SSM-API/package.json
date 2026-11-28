@@ -1,0 +1,16 @@
+{
+  "name": "ssm-api",
+  "version": "1.0.0",
+  "description": "SSM - Solution Service Management API (Express + SQL Server)",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node --watch app.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mssql": "^11.0.1"
+  }
+}
