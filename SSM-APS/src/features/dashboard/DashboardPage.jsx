@@ -5,7 +5,7 @@ import RangeFilter from '../../components/RangeFilter';
 import { DonutChart, Meter } from '../../components/charts';
 import { Loading, PageHeader, StatCard, StatusBadge } from '../../components/ui';
 import { daysAgo, fmtAgo, fmtDateTime, fmtInt, fmtMinutes, fmtNum, fmtPct, fmtRange, fmtTime, toInputDate } from '../../components/format';
-import { bandColor } from '../dosingTolerance/DosingToleranceData';
+import { bandColor, chartRows } from '../dosingTolerance/DosingToleranceData';
 
 // "Tổng quan hệ thống": what the service team checks every day, from the tables the desktop fills: dosings
 // (usp_SSMGetDosingToleranceDashboard), lots, equipment connections (usp_SSM_Export2Excel), SSMLogServer (+ Detail),
@@ -65,7 +65,7 @@ function DashboardBody({ data, label, link }) {
   const down = connections.down || [];
   const lateBackups = backups.filter((b) => !b.LastModified || b.ageHours > BACKUP_MAX_HOURS);
   const hot = servers.flatMap((s) => [['CPU', s.CPUPercentage], ['RAM', s.RAMPercentage], ['ổ dữ liệu', s.DiskCapacityData], ['ổ hệ thống', s.DiskCapacitySystem]]
-    .filter(([, v]) => Number(v) >= 90).map(([what, v]) => `${s.PCName}: ${what} ${fmtPct(v, 0)}`));
+    .filter(([, v]) => Number(v) >= 90).map(([what, v]) => `${s.PCName}: ${what} ${fmtPct(v)}`));
   const rateTone = dosing.error ? 'neutral' : dosing.rate >= 95 ? 'success' : dosing.rate >= 90 ? 'warning' : 'danger';
   return (
     <>
@@ -80,10 +80,10 @@ function DashboardBody({ data, label, link }) {
       )}
 
       <div className="ui-stats-grid">
-        <StatCard icon="target" tone={rateTone} label="Đạt dung sai ≤ 5%" value={dosing.error ? '—' : fmtPct(dosing.rate, 1)}
+        <StatCard icon="target" tone={rateTone} label="Đạt dung sai ≤ 5%" value={dosing.error ? '—' : fmtPct(dosing.rate)}
           hint={dosing.error ? 'Chưa đọc được dữ liệu định lượng' : `${fmtInt(dosing.inTolerance)} / ${fmtInt(dosing.total)} lần định lượng`} />
         <StatCard icon="layers" tone={lots.error ? 'neutral' : lots.faults ? 'warning' : 'info'} label="Lô sản xuất" value={lots.error ? '—' : fmtInt(lots.total)}
-          hint={lots.error ? 'Chưa có dữ liệu lô sản xuất' : `${fmtInt(lots.batches)} mẻ · ${fmtNum(lots.quantity / 1000, 1)} tấn${lots.faults ? ` · ${lots.faults} lô có lỗi` : ''}`} />
+          hint={lots.error ? 'Chưa có dữ liệu lô sản xuất' : `${fmtInt(lots.batches)} mẻ · ${fmtNum(lots.quantity / 1000)} tấn${lots.faults ? ` · ${lots.faults} lô có lỗi` : ''}`} />
         <StatCard icon="unplug" tone={connections.error ? 'neutral' : down.length ? 'danger' : connections.events ? 'warning' : 'success'} label="Lần mất kết nối thiết bị"
           value={connections.error ? '—' : fmtInt(connections.events)} hint={connections.error ? 'Chưa đọc được nhật ký kết nối' : `Tổng ${fmtMinutes(connections.minutes)} mất kết nối`} />
         <StatCard icon="archive" tone={lateBackups.length ? 'warning' : 'success'} label="Sao lưu cơ sở dữ liệu"
@@ -97,23 +97,23 @@ function DashboardBody({ data, label, link }) {
             {link('dosing-tolerance', 'Xem báo cáo')}
           </div>
           {dosing.error ? <Unavailable error={dosing.error} /> : (
-            <DonutChart rows={dosing.bands} colorOf={bandColor} format={fmtInt} centerValue={fmtPct(dosing.rate, 1)} centerLabel="đạt ≤ 5%" />
+            <DonutChart rows={chartRows('overall', dosing.bands)} colorOf={bandColor} format={fmtInt} />
           )}
         </div>
         <div className="ui-section">
           <div className="ui-section-head">
             <h2 className="ui-section-title">Dung sai theo cân</h2>
           </div>
-          {/* usp_SSMGetDosingToleranceDashboard @Option = 2 for each group of scales (DosingGroup), the value as the procedure gives it. */}
+          {/* usp_SSMGetDosingToleranceDashboard @Option = 2 for each group of scales (DosingGroup): per scale, % within 5% (API). */}
           {dosing.error ? <Unavailable error={dosing.error} /> : dosing.groupsError ? <Unavailable error={dosing.groupsError} /> : (
             <ol className="rank-list">
               {(dosing.byScale || []).flatMap((g) => (g.error ? [<li key={g.IdGroup}><span className="rank-name">{g.Name}</span><span className="rank-meta">{g.error}</span></li>]
                 : g.rows.map((r) => (
                   <li key={`${g.IdGroup}-${r.PointNo}`}>
                     <span className="rank-name">{r.PointName}</span>
-                    <span className="rank-meta">{g.Name}{r.Count !== undefined ? ` · ${fmtInt(r.Count)} lần định lượng` : ''}</span>
-                    <span className={`rank-value ${/%/.test(r.SeriesName) && r.Value > 5 ? 'cell-danger' : /%/.test(r.SeriesName) && r.Value > 2 ? 'cell-warning' : ''}`}>
-                      {/%/.test(r.SeriesName) ? fmtPct(r.Value, 2) : fmtNum(r.Value, 2)}<small>{r.SeriesName}</small>
+                    <span className="rank-meta">{`${g.Name} · ${fmtInt(r.Count)} lần định lượng`}</span>
+                    <span className={`rank-value ${r.Value < 90 ? 'cell-danger' : r.Value < 95 ? 'cell-warning' : ''}`}>
+                      {fmtPct(r.Value)}<small>đạt ≤ 5%</small>
                     </span>
                   </li>
                 ))))}
@@ -137,7 +137,7 @@ function DashboardBody({ data, label, link }) {
               <Meter label="RAM" value={s.RAMPercentage} />
               {(s.partitions || []).map((p) => (
                 <Meter key={p.PartitionName} label={`Ổ ${p.PartitionName}`} value={p.UsedPercent} warn={80} danger={92}
-                  hint={`còn trống ${fmtNum(p.FreeSpace, 0)} / ${fmtNum(p.TotalSize, 0)} GB`} />
+                  hint={`còn trống ${fmtNum(p.FreeSpace)} / ${fmtNum(p.TotalSize)} GB`} />
               ))}
             </div>
           ))}
@@ -166,9 +166,9 @@ function DashboardBody({ data, label, link }) {
                       <td className="ui-code">{b.DatabaseName}</td>
                       <td>{b.LastModified ? `${fmtDateTime(b.LastModified)} (${fmtAgo(b.LastModified)})` : 'Chưa sao lưu'}</td>
                       <td><StatusBadge tone={late ? 'warning' : 'success'}>{late ? 'Trễ hạn' : 'Đúng hạn'}</StatusBadge></td>
-                      <td className="num">{c ? fmtNum(c.DataFile, 0) : '—'}</td>
-                      <td className={`num ${c && c.PercentLog > 40 ? 'cell-warning' : ''}`}>{c ? fmtNum(c.LogFile, 0) : '—'}</td>
-                      <td className="num">{c ? fmtPct(c.PercentData, 1) : '—'}</td>
+                      <td className="num">{c ? fmtNum(c.DataFile) : '—'}</td>
+                      <td className={`num ${c && c.PercentLog > 40 ? 'cell-warning' : ''}`}>{c ? fmtNum(c.LogFile) : '—'}</td>
+                      <td className="num">{c ? fmtPct(c.PercentData) : '—'}</td>
                     </tr>
                   );
                 })}

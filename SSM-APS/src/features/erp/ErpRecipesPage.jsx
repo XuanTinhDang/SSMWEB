@@ -12,7 +12,7 @@ const VERSION_COLUMNS = [
   { key: 'RecipeCode', label: 'Mã công thức', type: 'code' },
   { key: 'RecipeName', label: 'Tên công thức' },
   { key: 'Version', label: 'Phiên bản', type: 'int' },
-  { key: 'BatchSize', label: 'Cỡ mẻ (kg)', type: 'num', digits: 0 },
+  { key: 'BatchSize', label: 'Cỡ mẻ (kg)', type: 'num' },
   { key: 'ValidFrom', label: 'Hiệu lực từ', type: 'date' },
   { key: 'Active', label: 'Trạng thái', render: (r) => (Number(r.Active) ? <StatusBadge tone="success">Đang dùng</StatusBadge> : <StatusBadge tone="neutral">Phiên bản cũ</StatusBadge>) }
 ];
@@ -20,8 +20,8 @@ const RM_COLUMNS = [
   { key: 'LineNum', label: '#', type: 'int' },
   { key: 'ItemCode', label: 'Mã NL', type: 'code' },
   { key: 'ItemName', label: 'Tên nguyên liệu' },
-  { key: 'Pct', label: 'Tỷ lệ (%)', type: 'num', digits: 3, total: 'sum' },
-  { key: 'Qty', label: 'Định mức / mẻ (kg)', type: 'num', digits: 3, total: 'sum' },
+  { key: 'Pct', label: 'Tỷ lệ (%)', type: 'num', total: 'sum' },
+  { key: 'Qty', label: 'Định mức / mẻ (kg)', type: 'num', total: 'sum' },
   { key: 'Scale', label: 'Cân' },
   { key: 'Silo', label: 'Silo' }
 ];
@@ -30,7 +30,7 @@ const PACKING_COLUMNS = [
   { key: 'ItemCode', label: 'Mã bao bì', type: 'code' },
   { key: 'ItemName', label: 'Tên bao bì' },
   { key: 'UOM', label: 'ĐVT' },
-  { key: 'Qty', label: 'Số lượng / mẻ', type: 'num', digits: 0 }
+  { key: 'Qty', label: 'Số lượng / mẻ', type: 'num' }
 ];
 const keyOf = (r) => `${r.RecipeCode}|${r.Version}`;
 
@@ -87,7 +87,7 @@ export default function ErpRecipesPage({ can, perm }) {
             <div className="pane">
               <div className="pane-head">
                 <h2 className="pane-title"><Icon name="list" size={17} />{selected ? `${selected.RecipeCode} · phiên bản ${selected.Version}` : 'Chi tiết công thức'}</h2>
-                {selected && <span className="pane-note">{`${selected.ItemCode} · ${selected.RecipeName} · ${selected.Lines} nguyên liệu · cỡ mẻ ${fmtNum(selected.BatchSize, 0)} kg`}</span>}
+                {selected && <span className="pane-note">{`${selected.ItemCode} · ${selected.RecipeName} · ${selected.Lines} nguyên liệu · cỡ mẻ ${fmtNum(selected.BatchSize)} kg`}</span>}
               </div>
               <Tabs value={tab} onChange={setTab} tabs={[
                 { key: 'rm', label: 'Nguyên liệu', icon: 'box', count: detail?.rm.length },

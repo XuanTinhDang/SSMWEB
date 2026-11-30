@@ -6,6 +6,26 @@ const repo = require('../repositories');
 const safe = (promise) => promise.then((value) => ({ value })).catch((err) => ({ error: err.message || String(err) }));
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 const ms = (v) => (v ? new Date(v).getTime() : 0);
+// Tolerance band of a text of usp_SSMGetDosingToleranceDashboard ("1.Tolerance(0%-5%)", "Tolerance(0% - 5%)",
+// "5.Tolerance(>=20%)"...): 1 = 0-5% .. 5 = over 20%, 0 = not a band (as bandNo of SSM-APS).
+const bandOf = (text) => {
+  const s = String(text ?? '');
+  const range = /(\d+)\s*%?\s*-\s*\d+\s*%/.exec(s);
+  if (range) { const low = Number(range[1]); return low < 5 ? 1 : low < 10 ? 2 : low < 15 ? 3 : low < 20 ? 4 : 5; }
+  return /(>|≥)\s*=?\s*20/.test(s) ? 5 : 0;
+};
+// @Option = 2 (count per scale and band) -> one row per scale: dosings and % within 5%.
+function scaleRates(rows) {
+  const scales = new Map();
+  for (const r of rows) {
+    const name = r.PointName || r.PointNo;
+    if (!scales.has(name)) scales.set(name, { PointNo: r.PointNo, PointName: name, Count: 0, ok: 0 });
+    const s = scales.get(name);
+    s.Count += Number(r.Value) || 0;
+    if (bandOf(`${r.SeriesNo} ${r.SeriesName}`) === 1) s.ok += Number(r.Value) || 0;
+  }
+  return [...scales.values()].map(({ ok, ...s }) => ({ ...s, Value: s.Count ? round((100 * ok) / s.Count, 2) : 0 }));
+}
 
 async function dashboard(ctx, range) {
   const [bands, groups, connections, servers, backups, checks, optimizes, lots] = await Promise.all([
@@ -19,17 +39,16 @@ async function dashboard(ctx, range) {
     safe(repo.lots(ctx, { ...range, item: '', lot: '', status: null }))
   ]);
 
-  // usp_SSMGetDosingToleranceDashboard @Option = 1: the bands of the doughnut; the first band (PointNo 1) is "within
-  // tolerance". @Option = 2 for each group of scales (DosingGroup).
+  // usp_SSMGetDosingToleranceDashboard @Option = 1: the bands of the doughnut; the band 0% - 5% is "within tolerance".
+  // @Option = 2 for each group of scales (DosingGroup): per scale, the dosings and the % within 5%.
   let dosing = { error: bands.error };
   if (bands.value) {
     const total = bands.value.reduce((a, r) => a + Number(r.Value), 0);
-    const first = bands.value.find((r) => String(r.PointNo) === '1') || bands.value[0];
-    const inTolerance = Number(first?.Value || 0);
+    const inTolerance = bands.value.filter((r) => bandOf(`${r.PointNo} ${r.PointName}`) === 1).reduce((a, r) => a + Number(r.Value), 0);
     const byScale = groups.value
       ? await Promise.all(groups.value.map(async (g) => {
         const r = await safe(repo.dosingDashboard(ctx, 2, { ...range, para1: '', para2: String(g.IdGroup) }));
-        return { IdGroup: g.IdGroup, Name: g.Name, rows: r.value || [], error: r.error };
+        return { IdGroup: g.IdGroup, Name: g.Name, rows: scaleRates(r.value || []), error: r.error };
       }))
       : [];
     dosing = { total, inTolerance, rate: total ? round((inTolerance / total) * 100, 2) : 0, bands: bands.value, byScale, groupsError: groups.error };

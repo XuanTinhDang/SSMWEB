@@ -95,12 +95,12 @@ const BANDS = [
 ];
 const bandOf = (devPct) => BANDS.find((b) => Math.abs(devPct) <= b.max) || BANDS[4];
 
-// Dosing weight classes of "Dosing tolerance by range dosing".
+// Dosing weight classes of "Dosing tolerance by range dosing" (usp_SSMGetDosingToleranceDashboard @Option = 4).
 const WEIGHT_CLASSES = [
-  { no: 1, name: '< 5 kg', max: 5 }, { no: 2, name: '5 - 50 kg', max: 50 }, { no: 3, name: '50 - 200 kg', max: 200 },
-  { no: 4, name: '200 - 1.000 kg', max: 1000 }, { no: 5, name: '≥ 1.000 kg', max: Infinity }
+  { no: 1, name: '0-5Kg', max: 5 }, { no: 2, name: '5-10Kg', max: 10 }, { no: 3, name: '10-15Kg', max: 15 },
+  { no: 4, name: '15-20Kg', max: 20 }, { no: 5, name: '20-30Kg', max: 30 }, { no: 6, name: '>30Kg', max: Infinity }
 ];
-const weightClassOf = (kg) => WEIGHT_CLASSES.find((w) => kg < w.max) || WEIGHT_CLASSES[4];
+const weightClassOf = (kg) => WEIGHT_CLASSES.find((w) => kg < w.max) || WEIGHT_CLASSES[5];
 
 // SSMListFunction: the service functions and how often each package runs them.
 const FUNCTIONS = [

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DosingTolerancePageView from './DosingTolerancePageView';
-import { CHARTS, getChart, getExport, getGroups, getReport, reportParams } from './DosingToleranceData';
+import DosingToleranceReport from './DosingToleranceReport';
+import { CHARTS, chartRows, getChart, getExport, getGroups, getReport, reportParams, reportRows } from './DosingToleranceData';
 import { useToast } from '../../components/ui';
 import { downloadCsv, fmtDate, monthsAgo, toInputDate } from '../../components/format';
 
@@ -8,7 +9,8 @@ const compact = (d) => fmtDate(d).replace(/\//g, '');
 
 // frmSSMDosingTolerance: filter From / To (a month back, as Now.AddMonths(-1)), "View", "Print", "Export Excel"; tab
 // "Master" (tolerance, range of dosing, last 12 months, by code) and tab "Scale & Silo" (by scale, in silo, per group of
-// scales). A click on a chart opens the dosings behind the point (DisplayGridviewSummaryComm).
+// scales). A click on a chart opens the table of the report behind it (usp_SSMGetDosingToleranceReport).
+// The year of the desktop (cmbYear) is not kept: the procedure always reads the last 12 months.
 export default function DosingTolerancePage({ factory, can, perm }) {
   const toast = useToast();
   const [range, setRange] = useState(() => ({ from: toInputDate(monthsAgo(1)), to: toInputDate() }));
@@ -16,14 +18,13 @@ export default function DosingTolerancePage({ factory, can, perm }) {
   const [tab, setTab] = useState('master');
   const [groups, setGroups] = useState([]);
   const [group, setGroup] = useState(0);
-  const [year, setYear] = useState(new Date().getFullYear());
   const [tolerance, setTolerance] = useState('');
   const [charts, setCharts] = useState({}); // key -> { rows, loading, error }
   const [views, setViews] = useState({}); // key -> 'chart' | 'table'
   const [maximized, setMaximized] = useState('');
   const [detail, setDetail] = useState(null);
   const [exporting, setExporting] = useState(false);
-  const [printing, setPrinting] = useState(false);
+  const [report, setReport] = useState(false); // preview of the printed report
   const seq = useRef({});
 
   // One chart: the last request of a chart wins (a slow answer never replaces a newer one).
@@ -32,7 +33,7 @@ export default function DosingTolerancePage({ factory, can, perm }) {
     seq.current[key] = n;
     setCharts((c) => ({ ...c, [key]: { ...c[key], loading: true, error: '' } }));
     getChart(CHARTS[key].option, query)
-      .then((rows) => { if (seq.current[key] === n) setCharts((c) => ({ ...c, [key]: { rows, loading: false, error: '' } })); })
+      .then((rows) => { if (seq.current[key] === n) setCharts((c) => ({ ...c, [key]: { rows: chartRows(key, rows), loading: false, error: '' } })); })
       .catch((err) => { if (seq.current[key] === n) setCharts((c) => ({ ...c, [key]: { rows: null, loading: false, error: err.message } })); });
   }, []);
 
@@ -43,9 +44,10 @@ export default function DosingTolerancePage({ factory, can, perm }) {
   }, [toast]);
 
   const { from, to } = applied;
+  const reportRange = useMemo(() => ({ from, to }), [from, to]);
   useEffect(() => { load('overall', { from, to }); load('byCode', { from, to }); }, [applied, from, to, load]);
   useEffect(() => { load('byRange', { from, to, para2: tolerance }); }, [applied, from, to, tolerance, load]);
-  useEffect(() => { load('byYear', { para1: year }); }, [year, load]);
+  useEffect(() => { load('byYear', {}); }, [applied, load]); // last 12 months whatever the dates; "Xem" reloads it
   useEffect(() => {
     if (!group) return;
     load('byScale', { from, to, para2: group });
@@ -63,8 +65,8 @@ export default function DosingTolerancePage({ factory, can, perm }) {
     const caption = key === 'byYear' ? `${chart.title}: ${point.name}` : `${chart.title}: ${point.name} · ${fmtDate(from)} đến ${fmtDate(to)}`;
     const token = Date.now();
     setDetail({ token, title: point.name, subtitle: caption, loading: true });
-    getReport(chart.option, { from, to, ...reportParams(key, point, { group, tolerance, year }) })
-      .then((data) => setDetail((d) => (d?.token === token ? { ...d, data, loading: false } : d)))
+    getReport(chart.option, { from, to, ...reportParams(key, point) })
+      .then((data) => setDetail((d) => (d?.token === token ? { ...d, data: reportRows(key, point, data), loading: false } : d)))
       .catch((err) => setDetail((d) => (d?.token === token ? { ...d, error: err.message, loading: false } : d)));
   };
 
@@ -82,24 +84,21 @@ export default function DosingTolerancePage({ factory, can, perm }) {
     }
   };
 
-  // "Print" (rptSSMToleranceReport): both tabs on the page, the charts get their width, then the print dialog.
-  const print = () => {
-    setMaximized('');
-    setPrinting(true);
-    const done = () => { setPrinting(false); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(() => window.print(), 450);
-  };
+  // "Print" (rptSSMToleranceReport.ShowReport): the report of the dates shown, previewed first (ShowPreviewDialog).
+  const closeReport = useCallback(() => setReport(false), []);
 
   return (
-    <DosingTolerancePageView
-      factory={factory} range={range} onRange={setRange} applied={applied} onApply={apply}
-      tab={tab} onTab={setTab} groups={groups} group={group} onGroup={setGroup}
-      year={year} onYear={setYear} tolerance={tolerance} onTolerance={setTolerance}
-      charts={charts} views={views} onView={(key, v) => setViews((s) => ({ ...s, [key]: v }))}
-      maximized={maximized} onMaximize={(key) => setMaximized((m) => (m === key ? '' : key))}
-      onSelect={openDetail} detail={detail} onCloseDetail={() => setDetail(null)}
-      canPrint={can(perm, 'IsPrint')} exporting={exporting} onExport={exportExcel} printing={printing} onPrint={print}
-    />
+    <>
+      <DosingTolerancePageView
+        factory={factory} range={range} onRange={setRange} applied={applied} onApply={apply}
+        tab={tab} onTab={setTab} groups={groups} group={group} onGroup={setGroup}
+        tolerance={tolerance} onTolerance={setTolerance}
+        charts={charts} views={views} onView={(key, v) => setViews((s) => ({ ...s, [key]: v }))}
+        maximized={maximized} onMaximize={(key) => setMaximized((m) => (m === key ? '' : key))}
+        onSelect={openDetail} detail={detail} onCloseDetail={() => setDetail(null)}
+        canPrint={can(perm, 'IsPrint')} exporting={exporting} onExport={exportExcel} onPrint={() => setReport(true)}
+      />
+      {report && <DosingToleranceReport factory={factory} range={reportRange} groups={groups} onClose={closeReport} />}
+    </>
   );
 }

@@ -11,7 +11,7 @@ const getInfo = () => api('/help/manual/info');
 
 const GUIDE = {
   dashboard: ['Trang chủ sau khi đăng nhập: các số liệu chính của nhà máy trong khoảng ngày chọn ở góc phải.', 'Cảnh báo đỏ / vàng ở đầu trang: thiết bị đang mất kết nối, máy chủ quá tải (≥ 90%), sao lưu trễ hơn 26 giờ.', 'Bấm "Xem báo cáo" để mở trang chi tiết tương ứng.'],
-  'dosing-tolerance': ['Chọn "Từ ngày", "Đến ngày" rồi bấm "Xem" (mặc định: một tháng gần nhất).', 'Tab "Tổng quan": cơ cấu dung sai, theo khoảng định lượng (chọn khoảng dung sai), 12 tháng (chọn năm), theo mã nguyên liệu.', 'Tab "Cân & Silo": chọn nhóm cân Macro / LIQ / Micro để xem dung sai theo cân và theo silo.', 'Bấm vào cột, lát cắt hoặc dòng của biểu đồ để xem các lần định lượng; nút bảng để xem số liệu, nút phóng to để xem một biểu đồ.', '"In báo cáo" in cả hai tab trên khổ A4 ngang; "Xuất Excel" xuất toàn bộ lần định lượng của khoảng ngày.'],
+  'dosing-tolerance': ['Chọn "Từ ngày", "Đến ngày" rồi bấm "Xem" (mặc định: một tháng gần nhất).', 'Tab "Tổng quan": cơ cấu dung sai, theo khoảng định lượng (chọn khoảng dung sai), 12 tháng gần nhất, theo mã nguyên liệu.', 'Tab "Cân & Silo": chọn nhóm cân Macro / LIQ / Micro để xem dung sai theo cân và theo silo.', 'Bấm vào cột, lát cắt hoặc dòng của biểu đồ để xem các lần định lượng; nút bảng để xem số liệu, nút phóng to để xem một biểu đồ.', '"In báo cáo" in cả hai tab trên khổ A4 ngang; "Xuất Excel" xuất toàn bộ lần định lượng của khoảng ngày.'],
   'production-lots': ['Lọc theo ngày, mã thành phẩm, số lô, trạng thái rồi bấm "Làm mới".', 'Chọn một lô để xem các mẻ; mẻ có lỗi tô đỏ.', 'Chọn mẻ rồi bấm "Kiểm tra lỗi" để so sánh nguyên liệu theo công thức với thực tế định lượng (dung sai 5%).'],
   connections: ['Chọn khoảng ngày (mặc định: tháng hiện tại) rồi bấm "Xem".', 'Nhà máy DHPRM có thêm các tab Trạng thái mạng, Lịch sử thao tác, Cân định lượng; các nhà máy khác chỉ có tab Kết nối thiết bị.', 'Dòng đỏ: thiết bị chưa kết nối lại; dòng vàng: mất kết nối từ 30 phút.', '"Xuất Excel" xuất mỗi tab thành một file.'],
   'erp-items': ['Lọc theo mã, tên, loại rồi bấm "Làm mới"; dùng "Trước" / "Sau" để chuyển trang.', '"Đồng bộ vật tư" lấy lại danh mục từ ERP (cần quyền Sửa).'],
@@ -74,7 +74,7 @@ export default function HelpPage({ can, perm }) {
     <div className="ui-page">
       <section className="ui-panel">
         <PageHeader title="Hướng dẫn sử dụng"
-          subtitle={info?.available ? `${info.FileName} · ${fmtNum(info.Size / 1024, 0)} KB · cập nhật ${fmtDateTime(info.UploadedAt)} bởi ${info.UploadedBy}` : 'Tài liệu hướng dẫn sử dụng phần mềm SSM'}
+          subtitle={info?.available ? `${info.FileName} · ${fmtNum(info.Size / 1024)} KB · cập nhật ${fmtDateTime(info.UploadedAt)} bởi ${info.UploadedBy}` : 'Tài liệu hướng dẫn sử dụng phần mềm SSM'}
           actions={(
             <>
               {url && <a className="ui-btn" href={url} download={info?.FileName || 'SSM.pdf'}><Icon name="download" size={16} />Tải tài liệu</a>}

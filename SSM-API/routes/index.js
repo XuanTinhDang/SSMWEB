@@ -88,6 +88,8 @@ router.use(authenticate);
 
 router.get('/auth/me', handle((req) => sessionInfo(req.ctx)));
 router.get('/auth/permissions', handle((req) => menuRights(req)));
+// StCompanyInformation of the factory of the session: header of the printed reports (SSMFactoryModel.GetInfo).
+router.get('/company-info', handle((req) => repo.companyInfo(req.ctx)));
 router.post('/auth/change-password', handle(async (req) => {
   const oldPassword = String(req.body.oldPassword ?? '');
   const newPassword = String(req.body.newPassword ?? '');

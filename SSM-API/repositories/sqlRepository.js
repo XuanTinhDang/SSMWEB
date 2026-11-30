@@ -14,6 +14,14 @@ const db = (ctx) => plantDb(ctx.plantId);
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const missing = (err) => err?.status === 501;
+// A value of a chart: a number, or a text of FORMAT() (option 5: '0.#'): "1,234" (thousands) or "97,2" (decimal comma).
+const toNumber = (v) => {
+  if (typeof v === 'number') return v;
+  const n = Number(String(v ?? '').trim().replace(/,(?=\d{3}(?!\d))/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : 0;
+};
+// Groups of scales of DosingGroup, as the tabs of frmSSMDosingTolerance (Scale Macro / Scale LIQ / Scale Micro).
+const SCALE_GROUP_NAMES = { 1: 'Cân Macro', 2: 'Cân LIQ', 3: 'Cân Micro' };
 
 // The desktop passes the dates of its DateEdits (00:00 of the day chosen) to the procedures; "to" is the last day.
 const spDates = ({ from, to }) => ({ Fromdate: from, ToDate: to });
@@ -127,6 +135,12 @@ module.exports = {
     return str(rows[0]?.Name);
   },
 
+  // SSMFactoryModel.GetInfo: the company of the factory database (header of the printed reports, rptSSMToleranceReport).
+  async companyInfo(ctx) {
+    const [r] = await db(ctx).query('SELECT TOP 1 [Name], [Address], City AS Address2, PhoneNo, FaxNo, EMail, HomePage FROM StCompanyInformation');
+    return Object.fromEntries(['Name', 'Address', 'Address2', 'PhoneNo', 'FaxNo', 'EMail', 'HomePage'].map((k) => [k, str(r?.[k])]));
+  },
+
   // SystemUserModel.ChangePass (frmResetPassword: old password checked first).
   async changePassword(ctx, oldPassword, newPassword) {
     if (ctx.user.source === 'pcs') throw new AppError(400, 'Tài khoản PCS: đổi mật khẩu trên phần mềm PCS');
@@ -143,17 +157,25 @@ module.exports = {
 
   // ---------- Dosing tolerance (frmSSMDosingTolerance) ----------
 
-  // SSMDosingToleranceModel.GetListScale.
+  // SSMDosingToleranceModel.GetListScale. DosingGroup has one row per scale (Name = the scale, IdGroup = its group): the
+  // groups are the tabs of "Scale & Silo" (Scale Macro / Scale LIQ / Scale Micro of the desktop, @Para2 = IdGroup).
   async dosingGroups(ctx) {
     const rows = await db(ctx).query('SELECT IdGroup, Name FROM dbo.DosingGroup WHERE Status = 0 ORDER BY IdGroup, Name');
-    return rows.map((r) => ({ IdGroup: num(r.IdGroup), Name: str(r.Name) }));
+    const groups = new Map();
+    for (const r of rows) {
+      const id = num(r.IdGroup);
+      if (id === null) continue;
+      if (!groups.has(id)) groups.set(id, { IdGroup: id, Name: SCALE_GROUP_NAMES[id] || `Nhóm cân ${id}`, Scales: [] });
+      groups.get(id).Scales.push(str(r.Name));
+    }
+    return [...groups.values()];
   },
 
   // usp_SSMGetDosingToleranceDashboard @Fromdate, @ToDate, @Option, @Para1, @Para2: the rows of Dashboard.*Chart_2D_Fix.
   async dosingDashboard(ctx, option, { from, to, para1, para2 }) {
     const [rows] = await db(ctx).exec('usp_SSMGetDosingToleranceDashboard', { ...spDates({ from, to }), Option: option, Para1: para1 || null, Para2: para2 || null });
     return (rows || []).map((r) => ({
-      ...r, SeriesNo: str(r.SeriesNo ?? '1'), SeriesName: str(r.SeriesName), PointNo: str(r.PointNo), PointName: str(r.PointName), Value: Number(r.Value) || 0
+      ...r, SeriesNo: str(r.SeriesNo ?? '1'), SeriesName: str(r.SeriesName), PointNo: str(r.PointNo), PointName: str(r.PointName), Value: toNumber(r.Value)
     }));
   },
 
@@ -161,7 +183,7 @@ module.exports = {
   async dosingReport(ctx, option, { from, to, para1, para2 }) {
     const [rows] = await db(ctx).exec('usp_SSMGetDosingToleranceReport', { ...spDates({ from, to }), Option: option, Para1: para1 || null, Para2: para2 || null });
     const list = rows || [];
-    return { columns: describe(list), rows: list.slice(0, maxRows), total: list.length, truncated: list.length > maxRows };
+    return { columns: describe(list, 'tolerance'), rows: list.slice(0, maxRows), total: list.length, truncated: list.length > maxRows };
   },
 
   // usp_SSM_Export2Excel @Fromdate, @ToDate, @Option (1 dosings, 2 connections, 3 network, 4 operations, 5 dosing scale).

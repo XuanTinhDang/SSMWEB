@@ -18,9 +18,9 @@ const COLUMNS = [
   { key: 'ItemCode', label: 'Mã thành phẩm' },
   { key: 'ItemName', label: 'Tên thành phẩm' },
   { key: 'RecipeCode', label: 'Công thức', render: (r) => `${r.RecipeCode} · v${r.Version}`, csv: (r) => `${r.RecipeCode} v${r.Version}` },
-  { key: 'PlannedQty', label: 'Kế hoạch (kg)', type: 'num', digits: 0, total: 'sum' },
-  { key: 'CompletedQty', label: 'Hoàn thành (kg)', type: 'num', digits: 1, total: 'sum' },
-  { key: 'Progress', label: 'Tiến độ', type: 'pct', sortable: false, render: (r) => `${fmtNum(progress(r), 0)}%`, csv: (r) => fmtNum(progress(r), 1) },
+  { key: 'PlannedQty', label: 'Kế hoạch (kg)', type: 'num', total: 'sum' },
+  { key: 'CompletedQty', label: 'Hoàn thành (kg)', type: 'num', total: 'sum' },
+  { key: 'Progress', label: 'Tiến độ', type: 'pct', sortable: false, render: (r) => `${fmtNum(progress(r))}%`, csv: (r) => fmtNum(progress(r)) },
   { key: 'LotNumber', label: 'Số lô PCS', type: 'code' },
   { key: 'Status', label: 'Trạng thái', render: (r) => <StatusBadge tone={statusOf(r.Status).tone}>{statusOf(r.Status).label}</StatusBadge>, csv: (r) => statusOf(r.Status).label },
   { key: 'SyncDate', label: 'Đồng bộ lúc', type: 'datetime' }

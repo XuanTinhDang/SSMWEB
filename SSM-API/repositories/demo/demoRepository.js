@@ -1,7 +1,7 @@
 // Repository of the demo mode (DATA_MODE=demo): the same functions as sqlRepository.js on sample data built once per factory
 // (data.js, fixed seed). Changes (saves, rights, passwords) last until the API restarts. Sign in admin / admin.
 const {
-  BANDS, DOSING_GROUPS, FACTORIES, MATERIAL_BY_CODE, PACKING, SCALE_NAME, WEIGHT_CLASSES, bandOf, buildFactory, weightClassOf
+  BANDS, DOSING_GROUPS, FACTORIES, MATERIALS, MATERIAL_BY_CODE, PACKING, SCALE_NAME, WEIGHT_CLASSES, bandOf, buildFactory, weightClassOf
 } = require('./data');
 const { FLAGS } = require('../../services/ribbon');
 const { md5Variants } = require('../../lib/security');
@@ -53,10 +53,10 @@ const DOSING_COLUMNS = [
   { key: 'ItemName', label: 'Tên nguyên liệu' },
   { key: 'Scale', label: 'Cân' },
   { key: 'Silo', label: 'Silo' },
-  { key: 'Target', label: 'Định mức (kg)', type: 'num', digits: 3 },
-  { key: 'Actual', label: 'Thực tế (kg)', type: 'num', digits: 3 },
-  { key: 'Deviation', label: 'Sai lệch (kg)', type: 'num', digits: 3 },
-  { key: 'DeviationPct', label: 'Sai lệch (%)', type: 'pct', digits: 2 },
+  { key: 'Target', label: 'Định mức (kg)', type: 'num' },
+  { key: 'Actual', label: 'Thực tế (kg)', type: 'num' },
+  { key: 'Deviation', label: 'Sai lệch (kg)', type: 'num' },
+  { key: 'DeviationPct', label: 'Sai lệch (%)', type: 'pct' },
   { key: 'Band', label: 'Khoảng dung sai' }
 ];
 const dosingsIn = (db, range) => db.dosings.filter((d) => inSpan(d.t, span(range)));
@@ -67,100 +67,166 @@ const groupBy = (list, keyOf) => {
 };
 const bandFrom = (para) => BANDS.find((b) => b.range === para || String(b.no) === String(para));
 
-function yearRows(db, year) {
-  const months = groupBy(db.dosings.filter((d) => new Date(d.t).getFullYear() === year), (d) => new Date(d.t).getMonth() + 1);
-  return [...months.entries()].sort((a, b) => a[0] - b[0]).map(([m, ds]) => ({
-    SeriesNo: '1', SeriesName: 'Tỷ lệ đạt dung sai ≤ 5%', PointNo: `${year}/${String(m).padStart(2, '0')}`, PointName: `T${m}/${year}`,
-    Value: pct(ds.filter((d) => Math.abs(d.devPct) <= 5).length, ds.length), Count: ds.length
-  }));
+// usp_SSMGetDosingToleranceDashboard, with the names and shapes the procedure of the PCS databases returns (checked on
+// DHBD): options 1-3 name the bands "1.Tolerance(0%-5%)" .. "5.Tolerance(>=20%)", option 4 "Tolerance(0% - 5%)" (the
+// values of cmbRange), option 5 "Tolerance 0%-5%".
+const BAND_CODE = ['1.Tolerance(0%-5%)', '2.Tolerance(5%-10%)', '3.Tolerance(10%-15%)', '4.Tolerance(15%-20%)', '5.Tolerance(>=20%)'];
+const BAND_MONTH = ['Tolerance 0%-5%', 'Tolerance 5%-10%', 'Tolerance 10%-15%', 'Tolerance 15%-20%', 'Tolerance >=20%'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const countBands = (ds) => { const n = [0, 0, 0, 0, 0]; ds.forEach((d) => { n[bandOf(d.devPct).no - 1] += 1; }); return n; };
+
+// Option 5 takes no year: the procedure reads the last 12 months (DATEADD(MONTH, -12, GETDATE())), % of each band.
+function lastMonthsRows(db) {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime();
+  const months = groupBy(db.dosings.filter((d) => new Date(d.t).getTime() >= start), (d) => { const t = new Date(d.t); return t.getFullYear() * 100 + t.getMonth() + 1; });
+  return [...months.entries()].sort((a, b) => a[0] - b[0]).flatMap(([ym, ds]) => {
+    const year = Math.floor(ym / 100); const month = ym % 100; const n = countBands(ds);
+    return BANDS.map((b, i) => ({
+      SeriesNo: String(b.no), PointNo: `${String(month).padStart(2, '0')}/${year}`, PointName: `${MONTH_NAMES[month - 1]} # ${year}`,
+      Value: round((100 * n[i]) / ds.length, 1), SeriesName: BAND_MONTH[i], PeriodMonth: month, PeriodYear: year
+    }));
+  });
 }
 
-// usp_SSMGetDosingToleranceDashboard as the desktop reads it: SeriesNo, SeriesName, PointNo, PointName, Value.
+// A scale of DOSING_GROUPS by its name (DosingGroup.Name, @Para1 of options 2 and 3) or code.
+const scaleCodeOf = (name) => DOSING_GROUPS.flatMap((g) => g.scales).find(([code, n]) => n === name || code === name)?.[0];
+
 function toleranceDashboard(db, option, { from, to, para1, para2 }) {
-  if (option === 5) return yearRows(db, Number(para1) || new Date().getFullYear());
+  if (option === 5) return lastMonthsRows(db);
   const list = dosingsIn(db, { from, to });
   const groupId = Number(para2) || 1;
+  const scale = para1 ? scaleCodeOf(para1) : null;
+  const inGroup = (d) => MATERIAL_BY_CODE.get(d.item).group === groupId;
+  const ofScale = (d) => !para1 || MATERIAL_BY_CODE.get(d.item).scale === scale;
   switch (option) {
-    case 1: {
-      const byBand = groupBy(list, (d) => bandOf(d.devPct).no);
-      return BANDS.map((b) => ({ SeriesNo: '1', SeriesName: 'Số lần định lượng', PointNo: String(b.no), PointName: b.name, Value: byBand.get(b.no)?.length || 0 }));
+    case 1: { // counts per band
+      const n = countBands(list);
+      return BAND_CODE.map((code, i) => ({ Value: n[i], PointName: code, PointNo: code, SeriesNo: '1', SeriesName: '' }));
     }
     case 2: {
+      if (!para2) { // @Para2 NULL: the bands of one scale (@Para1), as a doughnut (report of the scales)
+        const ds = list.filter(ofScale);
+        const n = countBands(ds);
+        return BAND_CODE.map((code, i) => ({ ScaleName: para1 || '', PointName: code, PointNo: code, Value: n[i], '%Tolerance': ds.length ? round((100 * n[i]) / ds.length, 2) : 0 }))
+          .filter((r) => r.Value > 0);
+      }
+      // counts per scale of the group and band
       const group = DOSING_GROUPS.find((g) => g.IdGroup === groupId) || DOSING_GROUPS[0];
-      const byScale = groupBy(list, (d) => { const m = MATERIAL_BY_CODE.get(d.item); return m.group === group.IdGroup ? m.scale : null; });
-      return group.scales.map(([code, name]) => {
-        const ds = byScale.get(code) || [];
-        return { SeriesNo: '1', SeriesName: 'Sai lệch trung bình (%)', PointNo: code, PointName: name, Value: ds.length ? round(ds.reduce((a, d) => a + Math.abs(d.devPct), 0) / ds.length, 2) : 0, Count: ds.length };
-      });
+      const byScale = groupBy(list.filter(inGroup), (d) => MATERIAL_BY_CODE.get(d.item).scale);
+      return group.scales.flatMap(([code, name]) => countBands(byScale.get(code) || [])
+        .map((v, i) => ({ PointNo: name, PointName: name, SeriesNo: BAND_CODE[i], SeriesName: BAND_CODE[i], Value: v })).filter((r) => r.Value > 0));
     }
-    case 3: {
-      const bySilo = groupBy(list, (d) => { const m = MATERIAL_BY_CODE.get(d.item); return m.group === groupId ? m.silo : null; });
+    case 3: { // % of each band per silo of the group (and of one scale, @Para1)
+      const bySilo = groupBy(list.filter((d) => inGroup(d) && ofScale(d)), (d) => MATERIAL_BY_CODE.get(d.item).silo);
       return [...bySilo.keys()].sort().flatMap((silo) => {
         const ds = bySilo.get(silo);
-        const m = MATERIAL_BY_CODE.get(ds[0].item);
-        return BANDS.slice(1).map((b) => ({ SeriesNo: String(b.no), SeriesName: b.name, PointNo: silo, PointName: `${silo} · ${m.Name}`, Value: ds.filter((d) => bandOf(d.devPct).no === b.no).length }));
+        return countBands(ds).map((v, i) => ({ PointNo: silo, PointName: silo, SeriesNo: BAND_CODE[i], SeriesName: BAND_CODE[i], Value: round((100 * v) / ds.length, 2) }))
+          .filter((r) => r.Value > 0);
       });
     }
-    case 4: {
+    case 4: { // counts per band (points) and dosing weight (series); @Para2 = one band
       const only = bandFrom(para2);
-      const byClass = groupBy(list, (d) => weightClassOf(d.target).no);
-      return WEIGHT_CLASSES.filter((w) => byClass.has(w.no)).flatMap((w) => {
-        const ds = byClass.get(w.no);
-        return (only ? [only] : BANDS).map((b) => ({ SeriesNo: String(b.no), SeriesName: b.name, PointNo: String(w.no), PointName: w.name, Value: pct(ds.filter((d) => bandOf(d.devPct).no === b.no).length, ds.length) }));
-      });
+      return BANDS.filter((b) => !only || b.no === only.no).flatMap((b) => WEIGHT_CLASSES.map((w) => ({
+        SeriesNo: String(w.no), SeriesName: w.name, PointName: b.range, PointNo: b.range,
+        Value: list.filter((d) => bandOf(d.devPct).no === b.no && weightClassOf(d.target).no === w.no).length
+      })));
     }
-    case 6: {
-      const byItem = groupBy(list, (d) => d.item);
-      return [...byItem.entries()].map(([code, ds]) => ({ code, ds, ok: ds.filter((d) => Math.abs(d.devPct) <= 5).length / ds.length }))
-        .sort((a, b) => a.ok - b.ok)
-        .flatMap(({ code, ds }) => BANDS.map((b) => ({ SeriesNo: String(b.no), SeriesName: b.name, PointNo: code, PointName: `${code} · ${MATERIAL_BY_CODE.get(code).Name}`, Value: ds.filter((d) => bandOf(d.devPct).no === b.no).length })));
+    case 6: { // dosings over 10% per raw material, most first
+      const byItem = groupBy(list.filter((d) => Math.abs(d.devPct) > 10), (d) => d.item);
+      return [...byItem.entries()].sort((a, b) => b[1].length - a[1].length).map(([code, ds]) => ({
+        SeriesNo: String(MATERIALS.findIndex((m) => m.Code === code) + 1), SeriesName: code, PointNo: code, PointName: `#${code}`, Value: ds.length
+      }));
     }
     default: throw new AppError(400, `Option ${option} không hợp lệ`);
   }
 }
 
-// usp_SSMGetDosingToleranceReport, same @Option as the dashboard; @Para1 = the point of the chart, @Para2 = its context.
+// usp_SSMGetDosingToleranceReport: the tables of the printed report (rptSSMToleranceReport), with the columns and the
+// texts the procedure of the PCS databases returns (FORMAT of SQL Server, en-US): 1 the bands; 2 the bands of one scale
+// (@Para1); 3 the bands per silo (@Para1 = a scale); 4 bands x dosing weights (@Para2 = a group of scales); 5 the bands
+// per month, last 12 months; 6 the batches with dosings over 10%.
+const BAND_REPORT = ['Tolerance(0%-5%)', 'Tolerance(5%-10%)', 'Tolerance(10%-15%)', 'Tolerance(15%-20%)', 'Tolerance(>=20%)'];
+const BAND_SILO = ['Tolerance(0% - 5%)', 'Tolerance(5% - 10%)', 'Tolerance(10% - 15%)', 'Tolerance(15% - 20%)', 'Tolerance(>=20%)'];
+const BAND_YEAR = ['Tolerance(0% - 5%)', 'Tolerance(5% - 10%)', 'Tolerance(10% - 15%)', 'Tolerance(15% - 20%)', 'Tolerance >20%'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const sqlNum = (v) => String(Number(Number(v).toFixed(2))); // FORMAT(x, '###,##0.###') without the grouping
+const sqlCount = (n) => n.toLocaleString('en-US'); // FORMAT(n, '###,##0')
+const share = (part, total) => (total ? (100 * part) / total : 0);
+const TOLERANCE_LABELS = { Tolerance: 'Khoảng dung sai', ToleranceGroup: 'Khoảng dung sai', Value: 'Số lần', Percent: 'Tỷ lệ (%)', Plan: 'Lệnh / lô', Code: 'Thành phẩm', Name: 'Tên thành phẩm', DateStart: 'Bắt đầu', DateFinish: 'Kết thúc', Silo: 'Silo' };
+const toleranceColumns = (keys, types = {}) => keys.map((key) => ({ key, label: TOLERANCE_LABELS[key] || key, ...(types[key] ? { type: types[key] } : {}) }));
+const result = (columns, rows) => ({ columns, rows, total: rows.length, truncated: false });
+
+function bandTable(ds) {
+  const n = countBands(ds);
+  return result(toleranceColumns(['Tolerance', 'Value', 'Percent']),
+    BAND_REPORT.map((band, i) => ({ Tolerance: band, Value: sqlCount(n[i]), Percent: sqlNum(share(n[i], ds.length)) })));
+}
+
 function toleranceReport(db, option, { from, to, para1, para2 }) {
-  let list;
-  if (option === 5) {
-    const year = Number(para1) || new Date().getFullYear();
-    const month = para2 ? Number(String(para2).split('/')[1]) : 0;
-    list = db.dosings.filter((d) => { const t = new Date(d.t); return t.getFullYear() === year && (!month || t.getMonth() + 1 === month); });
-  } else {
-    list = dosingsIn(db, { from, to });
+  const list = dosingsIn(db, { from, to });
+  const scale = para1 ? scaleCodeOf(para1) : null;
+  const ofScale = (d) => !para1 || MATERIAL_BY_CODE.get(d.item).scale === scale;
+  switch (option) {
+    case 1: return bandTable(list);
+    case 2: return bandTable(list.filter(ofScale));
+    case 3: {
+      const bySilo = groupBy(list.filter(ofScale), (d) => MATERIAL_BY_CODE.get(d.item).silo);
+      const rows = [...bySilo.keys()].sort().map((silo) => {
+        const ds = bySilo.get(silo); const n = countBands(ds);
+        return { Silo: silo, ...Object.fromEntries(BAND_SILO.map((b, i) => [b, `${sqlNum(share(n[i], ds.length))}% (${n[i]})`])), Percent: `${sqlNum(share(ds.length - n[0], ds.length))}%` };
+      });
+      return result(toleranceColumns(['Silo', ...BAND_SILO, 'Percent']), rows);
+    }
+    case 4: {
+      const inGroup = (d) => !para2 || MATERIAL_BY_CODE.get(d.item).group === Number(para2);
+      const ds = list.filter(inGroup);
+      const rows = BANDS.map((b) => ({
+        Tolerance: b.range,
+        ...Object.fromEntries(WEIGHT_CLASSES.map((w) => [w.name, ds.filter((d) => bandOf(d.devPct).no === b.no && weightClassOf(d.target).no === w.no).length]))
+      }));
+      return result(toleranceColumns(['Tolerance', ...WEIGHT_CLASSES.map((w) => w.name)], Object.fromEntries(WEIGHT_CLASSES.map((w) => [w.name, 'int']))), rows);
+    }
+    case 5: {
+      const months = [...groupBy(lastMonthsRows(db), (r) => `${MONTH_SHORT[r.PeriodMonth - 1]}-${r.PeriodYear}`).keys()];
+      const now = new Date(); const start = new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime();
+      const byMonth = groupBy(db.dosings.filter((d) => new Date(d.t).getTime() >= start), (d) => { const t = new Date(d.t); return `${MONTH_SHORT[t.getMonth()]}-${t.getFullYear()}`; });
+      const rows = BAND_YEAR.map((band, i) => ({
+        ToleranceGroup: band,
+        ...Object.fromEntries(months.map((m) => { const ds = byMonth.get(m) || []; const n = countBands(ds)[i]; return [m, `${share(n, ds.length).toFixed(2)} % (${n})`]; }))
+      }));
+      rows.push({ ToleranceGroup: 'Total:', ...Object.fromEntries(months.map((m) => [m, String((byMonth.get(m) || []).length)])) });
+      return result(toleranceColumns(['ToleranceGroup', ...months]), rows);
+    }
+    case 6: {
+      const byBatch = groupBy(list.filter((d) => Math.abs(d.devPct) > 10), (d) => d.batch);
+      const rows = [...byBatch.entries()].map(([id, ds]) => {
+        const batch = db.batchById.get(id); const lot = db.lots[ds[0].lot];
+        return { Plan: `${lot.LotNumber}-${batch?.BatchNo ?? ''}`, Code: lot.ItemCode, Name: lot.ItemName, Value: ds.length, DateStart: batch?.StartTime, DateFinish: batch?.EndTime };
+      }).sort((a, b) => String(b.DateStart).localeCompare(String(a.DateStart)));
+      return result(toleranceColumns(['Plan', 'Code', 'Name', 'Value', 'DateStart', 'DateFinish'], { Value: 'int', DateStart: 'datetime', DateFinish: 'datetime' }), rows);
+    }
+    default: throw new AppError(400, `Option ${option} không hợp lệ`);
   }
-  const p1 = String(para1 ?? '');
-  const match = {
-    1: (d) => !p1 || String(bandOf(d.devPct).no) === p1,
-    2: (d, m) => (!p1 || m.scale === p1 || SCALE_NAME.get(m.scale) === p1) && (!para2 || m.group === Number(para2)),
-    3: (d, m) => (!p1 || m.silo === p1) && (!para2 || m.group === Number(para2)),
-    4: (d) => (!p1 || String(weightClassOf(d.target).no) === p1) && (!bandFrom(para2) || bandOf(d.devPct).no === bandFrom(para2).no),
-    5: () => true,
-    6: (d) => !p1 || d.item === p1
-  }[option];
-  if (!match) throw new AppError(400, `Option ${option} không hợp lệ`);
-  list = list.filter((d) => match(d, MATERIAL_BY_CODE.get(d.item)));
-  const rows = list.slice(-1000).reverse().map((d) => dosingRow(db, d));
-  return { columns: DOSING_COLUMNS, rows, total: list.length, truncated: list.length > rows.length };
 }
 
 // usp_SSM_Export2Excel.
 const CONNECTION_COLUMNS = [
   { key: 'EquipName', label: 'Thiết bị' }, { key: 'IpAddress', label: 'Địa chỉ IP' }, { key: 'Location', label: 'Vị trí' },
   { key: 'Disconnect', label: 'Mất kết nối lúc', type: 'datetime', seconds: true }, { key: 'Connected', label: 'Kết nối lại lúc', type: 'datetime', seconds: true },
-  { key: 'TotalLost', label: 'Thời gian mất (phút)', type: 'num', digits: 1, total: 'sum' }
+  { key: 'TotalLost', label: 'Thời gian mất (phút)', type: 'num', total: 'sum' }
 ];
 const NETWORK_COLUMNS = [
   { key: 'Name', label: 'Thiết bị' }, { key: 'IpAddress', label: 'Địa chỉ IP' }, { key: 'Description', label: 'Mô tả', type: 'wrap' },
   { key: 'CountTimesLost', label: 'Số lần mất', type: 'int', total: 'sum' }, { key: 'ConnectionTime', label: 'Kết nối gần nhất', type: 'datetime', seconds: true },
-  { key: 'ConnectionLostTime', label: 'Mất kết nối gần nhất', type: 'datetime', seconds: true }, { key: 'DuringTime', label: 'Tổng thời gian mất (phút)', type: 'num', digits: 0, total: 'sum' }
+  { key: 'ConnectionLostTime', label: 'Mất kết nối gần nhất', type: 'datetime', seconds: true }, { key: 'DuringTime', label: 'Tổng thời gian mất (phút)', type: 'num', total: 'sum' }
 ];
 const OPERATION_COLUMNS = [
   { key: 'IdRow', label: 'Id', type: 'int' }, { key: 'OperationCode', label: 'Mã thao tác', type: 'code' }, { key: 'OperationName', label: 'Thao tác' },
   { key: 'dateAction', label: 'Thời gian', type: 'datetime', seconds: true }, { key: 'Operations', label: 'Nội dung', type: 'wrap' }, { key: 'Menu', label: 'Màn hình' }
 ];
 const SCALE_COLUMNS = [
-  { key: 'Name', label: 'Điểm định lượng' }, { key: 'Value', label: 'Thực tế (kg)', type: 'num', digits: 3, total: 'sum' }, { key: 'DateSave', label: 'Thời gian', type: 'datetime', seconds: true }
+  { key: 'Name', label: 'Điểm định lượng' }, { key: 'Value', label: 'Thực tế (kg)', type: 'num', total: 'sum' }, { key: 'DateSave', label: 'Thời gian', type: 'datetime', seconds: true }
 ];
 
 function export2Excel(db, option, range) {
@@ -265,6 +331,15 @@ module.exports = {
     return data(ctx).groups.find((g) => g.Code === code)?.Name || '';
   },
 
+  // StCompanyInformation of the factory (header of the printed reports).
+  async companyInfo(ctx) {
+    const plant = FACTORIES.find((f) => f.PlantId === ctx.plantId) || FACTORIES[0];
+    return {
+      Name: `Công ty mẫu SSM - ${plant.PlantName}`, Address: 'Lô A1, Khu công nghiệp mẫu, Bình Dương', Address2: 'Bình Dương',
+      PhoneNo: '(84) 0274.000.000', FaxNo: '', EMail: 'service@solutionias.com', HomePage: 'www.solutionias.com'
+    };
+  },
+
   async changePassword(ctx, oldPassword, newPassword) {
     const u = data(ctx).users.find((x) => x.UserName === ctx.user.userName);
     if (!u || u.password !== String(oldPassword)) throw new AppError(400, 'Mật khẩu hiện tại không đúng', 'oldPassword');
@@ -283,7 +358,7 @@ module.exports = {
   // ---------- Dosing tolerance ----------
 
   async dosingGroups() {
-    return DOSING_GROUPS.map(({ IdGroup, Name }) => ({ IdGroup, Name }));
+    return DOSING_GROUPS.map(({ IdGroup, Name, scales }) => ({ IdGroup, Name, Scales: scales.map(([, name]) => name) }));
   },
   async dosingDashboard(ctx, option, params) { return toleranceDashboard(data(ctx), option, params); },
   async dosingReport(ctx, option, params) { return toleranceReport(data(ctx), option, params); },

@@ -4,7 +4,7 @@ import { Pager } from './ui';
 import { fmtInt, fmtNum, formatValue } from './format';
 
 // Grid of the desktop (GridControl: row indicator with the row number, BestFitColumns, footer with the count and the
-// sums, read only) as a table. columns: { key, label, type, digits, render(row), className, total: 'sum' | fn(rows),
+// sums, read only) as a table. columns: { key, label, type, render(row), className, total: 'sum' | fn(rows),
 // sortable (default true), hint }. type = text | code | wrap | int | num | pct | date | datetime | bool | minutes.
 const NUMERIC = new Set(['int', 'num', 'pct', 'minutes']);
 
@@ -47,7 +47,7 @@ export default function DataTable({
   const totalOf = (c) => {
     if (typeof c.total === 'function') return c.total(rows);
     const sum = rows.reduce((acc, r) => acc + (Number(r[c.key]) || 0), 0);
-    return c.type === 'int' ? fmtInt(sum) : fmtNum(sum, c.digits ?? 2);
+    return c.type === 'int' ? fmtInt(sum) : fmtNum(sum);
   };
 
   return (

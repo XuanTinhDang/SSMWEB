@@ -27,8 +27,8 @@ const LOT_COLUMNS = [
   { key: 'RecipeCode', label: 'Công thức', render: (r) => `${r.RecipeCode} · v${r.Version}`, csv: (r) => `${r.RecipeCode} v${r.Version}` },
   { key: 'Line', label: 'Dây chuyền' },
   { key: 'DoneBatches', label: 'Mẻ', type: 'int', render: (r) => `${r.DoneBatches} / ${r.PlannedBatches}`, csv: (r) => `${r.DoneBatches}/${r.PlannedBatches}` },
-  { key: 'PlannedQty', label: 'Kế hoạch (kg)', type: 'num', digits: 0, total: 'sum' },
-  { key: 'ActualQty', label: 'Thực tế (kg)', type: 'num', digits: 1, total: 'sum' },
+  { key: 'PlannedQty', label: 'Kế hoạch (kg)', type: 'num', total: 'sum' },
+  { key: 'ActualQty', label: 'Thực tế (kg)', type: 'num', total: 'sum' },
   { key: 'Faults', label: 'Lỗi', type: 'int', total: 'sum', render: (r) => (r.Faults ? <span className="cell-danger">{r.Faults}</span> : '0') },
   { key: 'Status', label: 'Trạng thái', render: (r) => <StatusBadge tone={statusOf(r.Status).tone}>{statusOf(r.Status).label}</StatusBadge>, csv: (r) => statusOf(r.Status).label }
 ];
@@ -38,10 +38,10 @@ const BATCH_COLUMNS = [
   { key: 'IdBatch', label: 'Id mẻ', type: 'code' },
   { key: 'StartTime', label: 'Bắt đầu', type: 'datetime', seconds: true },
   { key: 'EndTime', label: 'Kết thúc', type: 'datetime', seconds: true },
-  { key: 'Target', label: 'Định mức (kg)', type: 'num', digits: 1, total: 'sum' },
-  { key: 'Actual', label: 'Thực tế (kg)', type: 'num', digits: 1, total: 'sum' },
-  { key: 'DeviationPct', label: 'Sai lệch mẻ', type: 'pct', digits: 2 },
-  { key: 'MaxDev', label: 'Sai lệch NL lớn nhất', type: 'pct', digits: 1, render: (r) => <span className={r.MaxDev > 20 ? 'cell-danger' : r.MaxDev > 5 ? 'cell-warning' : ''}>{fmtNum(r.MaxDev, 1)}%</span> },
+  { key: 'Target', label: 'Định mức (kg)', type: 'num', total: 'sum' },
+  { key: 'Actual', label: 'Thực tế (kg)', type: 'num', total: 'sum' },
+  { key: 'DeviationPct', label: 'Sai lệch mẻ', type: 'pct' },
+  { key: 'MaxDev', label: 'Sai lệch NL lớn nhất', type: 'pct', render: (r) => <span className={r.MaxDev > 20 ? 'cell-danger' : r.MaxDev > 5 ? 'cell-warning' : ''}>{fmtNum(r.MaxDev)}%</span> },
   { key: 'Faults', label: 'Lỗi', type: 'int', total: 'sum' },
   { key: 'StatusName', label: 'Trạng thái', render: (r) => <StatusBadge tone={r.Faults ? 'danger' : 'success'}>{r.StatusName}</StatusBadge> }
 ];
@@ -170,17 +170,17 @@ const FORMULA_COLUMNS = [
   { key: 'LineNum', label: '#', type: 'int' },
   { key: 'ItemCode', label: 'Mã NL', type: 'code' },
   { key: 'ItemName', label: 'Tên nguyên liệu' },
-  { key: 'Pct', label: 'Tỷ lệ (%)', type: 'num', digits: 3, total: 'sum' },
-  { key: 'Target', label: 'Định mức (kg)', type: 'num', digits: 3, total: 'sum' }
+  { key: 'Pct', label: 'Tỷ lệ (%)', type: 'num', total: 'sum' },
+  { key: 'Target', label: 'Định mức (kg)', type: 'num', total: 'sum' }
 ];
 const RESULT_TONE = { 0: 'success', 1: 'warning', 2: 'danger' };
 // Time, scale and silo of each dosing are in the Excel file and in the tooltip of the name.
 const ACTUAL_COLUMNS = [
   { key: 'ItemCode', label: 'Mã NL', type: 'code' },
   { key: 'ItemName', label: 'Tên nguyên liệu', render: (r) => <span title={`${fmtDateTime(r.DateTime, true)} · ${r.Scale} · silo ${r.Silo}`}>{r.ItemName}</span> },
-  { key: 'Target', label: 'Định mức (kg)', type: 'num', digits: 3, total: 'sum' },
-  { key: 'Actual', label: 'Thực tế (kg)', type: 'num', digits: 3, total: 'sum' },
-  { key: 'DeviationPct', label: 'Sai lệch', type: 'pct', digits: 2 },
+  { key: 'Target', label: 'Định mức (kg)', type: 'num', total: 'sum' },
+  { key: 'Actual', label: 'Thực tế (kg)', type: 'num', total: 'sum' },
+  { key: 'DeviationPct', label: 'Sai lệch', type: 'pct' },
   { key: 'Result', label: 'Kết quả', render: (r) => <StatusBadge tone={RESULT_TONE[r.Fault]}>{r.Result}</StatusBadge> }
 ];
 

@@ -1,27 +1,26 @@
 import { t } from '../i18n';
 
-const numberFormats = new Map();
-const numberFormat = (digits) => {
-  if (!numberFormats.has(digits)) {
-    numberFormats.set(digits, new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: digits }));
-  }
-  return numberFormats.get(digits);
-};
+// Every figure of the application is rounded to DECIMALS decimals (2), on the pages and in the CSV files: counts stay
+// whole (12.222), the others show at most 2 decimals (72,07%, 0,04%, 920,4 kg). One rule for all the data: the pages
+// and the columns do not choose their decimals.
+export const DECIMALS = 2;
+const numberFormat = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: DECIMALS });
+export const roundValue = (value) => Math.round(Number(value) * 10 ** DECIMALS) / 10 ** DECIMALS;
 
 const isBlank = (value) => value === null || value === undefined || value === '';
 
-// Numbers as the grids of the desktop (Untils.SetGridColumnIsNumber / _N0): grouped, 0..digits decimals.
-export const fmtNum = (value, digits = 2) => (isBlank(value) || Number.isNaN(Number(value)) ? '—' : numberFormat(digits).format(Number(value)));
-export const fmtInt = (value) => fmtNum(value, 0);
-export const fmtPct = (value, digits = 1) => (isBlank(value) ? '—' : `${fmtNum(value, digits)}%`);
+// Numbers as the grids of the desktop (Untils.SetGridColumnIsNumber): grouped, 0..2 decimals.
+export const fmtNum = (value) => (isBlank(value) || Number.isNaN(Number(value)) ? '—' : numberFormat.format(Number(value)));
+export const fmtInt = (value) => fmtNum(value);
+export const fmtPct = (value) => (isBlank(value) ? '—' : `${fmtNum(value)}%`);
 
 // Compact figures for axis ticks and stat tiles: 1.284 / 12,9 N / 4,2 Tr.
 export function fmtCompact(value) {
   const n = Number(value) || 0;
   const abs = Math.abs(n);
-  if (abs >= 1e6) return `${fmtNum(n / 1e6, 1)} Tr`;
-  if (abs >= 1e4) return `${fmtNum(n / 1e3, 1)} N`;
-  return fmtNum(n, abs < 10 ? 1 : 0);
+  if (abs >= 1e6) return `${fmtNum(n / 1e6)} Tr`;
+  if (abs >= 1e4) return `${fmtNum(n / 1e3)} N`;
+  return fmtNum(n);
 }
 
 const two = (n) => String(n).padStart(2, '0');
@@ -87,12 +86,12 @@ export const presetOf = (range) => RANGE_PRESETS.find((p) => { const r = p.range
 
 export const fmtRange = (range) => (range.from === range.to ? fmtDate(range.from) : `${fmtDate(range.from)} – ${fmtDate(range.to)}`);
 
-// A value of a column, as text for a cell or a CSV file (columns: { key, type, digits }).
+// A value of a column, as text for a cell or a CSV file (columns: { key, type }).
 export function formatValue(value, column = {}) {
   switch (column.type) {
     case 'int': return fmtInt(value);
-    case 'num': return fmtNum(value, column.digits ?? 2);
-    case 'pct': return fmtPct(value, column.digits ?? 1);
+    case 'num': return fmtNum(value);
+    case 'pct': return fmtPct(value);
     case 'date': return fmtDate(value);
     case 'datetime': return fmtDateTime(value, column.seconds);
     case 'bool': return Number(value) ? 'Có' : 'Không';
@@ -113,7 +112,7 @@ export function downloadCsv(filename, columns, rows) {
     if (c.csv) return c.csv(row);
     const value = row[c.key];
     if (value === null || value === undefined) return '';
-    if (['int', 'num', 'pct'].includes(c.type)) return value; // raw numbers: Excel computes with them
+    if (['int', 'num', 'pct'].includes(c.type)) return Number.isNaN(Number(value)) ? value : roundValue(value); // numbers (2 decimals): Excel computes with them
     if (['date', 'datetime', 'bool', 'minutes'].includes(c.type)) return formatValue(value, c);
     return value;
   };

@@ -101,33 +101,69 @@ END
 GO
 
 -- Công thức ERP (frmSSMRecipe): "List version of recipe".
+-- PCS database (checked on DHBD6638): the recipes of the ERP (Menta, usp_Menta_MasterData_SynRecipe) are copied into
+--   Version (IdVer, IdCode = the product in Code, NumVersion, Validation = version in use, DateVersion, DateCreated) and
+--   Formula (IdVer, IdCode = the raw material, Percentage, [Order], IdInFo = DosingType).
+-- The recipe code is the code of the product. A version imported twice keeps one row: the one in use, else the newest.
+-- Without @Code: one row per product (its version in use, else its newest), as usp_Recipe_GetList of the PCS; with @Code:
+-- every version of the products whose code or name contains it.
+-- BatchSize: Code.QBatch (batch of the mixer); Version.QBatch is the base of the ERP (1000 kg).
 IF OBJECT_ID('dbo.usp_SSMWeb_ERPRecipes', 'P') IS NOT NULL DROP PROCEDURE dbo.usp_SSMWeb_ERPRecipes;
 GO
 CREATE PROCEDURE dbo.usp_SSMWeb_ERPRecipes @Code NVARCHAR(50) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
-  RAISERROR(N'usp_SSMWeb_ERPRecipes: chưa viết truy vấn công thức ERP cho nhà máy này', 16, 1);
-  /*
-  SELECT RecipeCode NVARCHAR(50), RecipeName NVARCHAR(250), ItemCode NVARCHAR(50), Version INT, BatchSize DECIMAL(18,3),
-         ValidFrom DATETIME, Active INT, Lines INT, SyncDate DATETIME
-  FROM ... ORDER BY RecipeCode, Version;
-  */
+  SET @Code = NULLIF(LTRIM(RTRIM(@Code)), N'');
+  WITH v AS (
+    SELECT v.IdVer, v.IdCode, v.NumVersion, v.Validation, v.DateVersion, v.DateCreated, v.QBatch,
+           ROW_NUMBER() OVER (PARTITION BY v.IdCode, v.NumVersion ORDER BY v.Validation DESC, v.IdVer DESC) AS RnVersion,
+           ROW_NUMBER() OVER (PARTITION BY v.IdCode ORDER BY v.Validation DESC, v.IdVer DESC) AS RnCode
+    FROM dbo.Version AS v
+  )
+  SELECT c.Code AS RecipeCode, c.Name AS RecipeName, c.Code AS ItemCode,
+         CASE WHEN v.NumVersion NOT LIKE N'%[^0-9]%' AND LEN(v.NumVersion) BETWEEN 1 AND 9 THEN CAST(v.NumVersion AS INT) END AS Version,
+         CAST(COALESCE(NULLIF(c.QBatch, 0), NULLIF(v.QBatch, 0)) AS DECIMAL(18,3)) AS BatchSize,
+         v.DateVersion AS ValidFrom, CAST(v.Validation AS INT) AS Active,
+         (SELECT COUNT(*) FROM dbo.Formula AS f WHERE f.IdVer = v.IdVer) AS Lines,
+         v.DateCreated AS SyncDate, v.IdVer
+  FROM v INNER JOIN dbo.Code AS c ON c.IdCode = v.IdCode
+  WHERE v.RnVersion = 1
+    AND ((@Code IS NULL AND v.RnCode = 1) OR (@Code IS NOT NULL AND (c.Code LIKE N'%' + @Code + N'%' OR c.Name LIKE N'%' + @Code + N'%')))
+  ORDER BY c.Code, CASE WHEN v.NumVersion NOT LIKE N'%[^0-9]%' AND LEN(v.NumVersion) BETWEEN 1 AND 9 THEN CAST(v.NumVersion AS INT) END DESC, v.IdVer DESC;
 END
 GO
 
 -- Lines of a recipe version: 2 result sets, raw materials (layoutRM) then packing (LayoutPacking).
+-- Version = NumVersion of the product @RecipeCode (the one in use, else the newest when imported twice).
+-- Qty = Percentage of the batch of the mixer (Code.QBatch), as usp_RecipeDetail_GetRawMaterial; Scale = DosingType of the
+-- line, Silo = the cells holding the raw material (Cell.IdCode). The PCS recipes have no packing: empty second result set.
 IF OBJECT_ID('dbo.usp_SSMWeb_ERPRecipeDetail', 'P') IS NOT NULL DROP PROCEDURE dbo.usp_SSMWeb_ERPRecipeDetail;
 GO
 CREATE PROCEDURE dbo.usp_SSMWeb_ERPRecipeDetail @RecipeCode NVARCHAR(50), @Version INT
 AS
 BEGIN
   SET NOCOUNT ON;
-  RAISERROR(N'usp_SSMWeb_ERPRecipeDetail: chưa viết truy vấn chi tiết công thức cho nhà máy này', 16, 1);
-  /*
-  SELECT LineNum INT, ItemCode, ItemName, Pct DECIMAL(9,3), Qty DECIMAL(18,3), UOM, Scale, Silo FROM ... ;   -- raw materials
-  SELECT LineNum INT, ItemCode, ItemName, UOM, Qty DECIMAL(18,3) FROM ... ;                                  -- packing
-  */
+  DECLARE @IdVer INT, @Batch DECIMAL(18,3);
+  SELECT TOP (1) @IdVer = v.IdVer, @Batch = COALESCE(NULLIF(c.QBatch, 0), NULLIF(v.QBatch, 0), 0)
+  FROM dbo.Version AS v INNER JOIN dbo.Code AS c ON c.IdCode = v.IdCode
+  WHERE c.Code = @RecipeCode
+    AND CASE WHEN v.NumVersion NOT LIKE N'%[^0-9]%' AND LEN(v.NumVersion) BETWEEN 1 AND 9 THEN CAST(v.NumVersion AS INT) END = @Version
+  ORDER BY v.Validation DESC, v.IdVer DESC;
+
+  SELECT f.[Order] AS LineNum, c.Code AS ItemCode, c.Name AS ItemName, CAST(f.Percentage AS DECIMAL(9,4)) AS Pct,
+         CAST(f.Percentage * @Batch / 100 AS DECIMAL(18,3)) AS Qty, N'kg' AS UOM, d.Name AS Scale,
+         STUFF((SELECT TOP (6) N', ' + ce.Name FROM dbo.Cell AS ce WHERE ce.IdCode = f.IdCode ORDER BY ce.Name
+                FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 2, N'') AS Silo
+  FROM dbo.Formula AS f
+  LEFT JOIN dbo.Code AS c ON c.IdCode = f.IdCode
+  LEFT JOIN dbo.DosingType AS d ON d.IdInFo = f.IdInFo
+  WHERE f.IdVer = @IdVer
+  ORDER BY f.[Order];
+
+  SELECT CAST(NULL AS INT) AS LineNum, CAST(NULL AS NVARCHAR(50)) AS ItemCode, CAST(NULL AS NVARCHAR(250)) AS ItemName,
+         CAST(NULL AS NVARCHAR(20)) AS UOM, CAST(NULL AS DECIMAL(18,3)) AS Qty
+  WHERE 1 = 0;
 END
 GO
 

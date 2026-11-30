@@ -4,20 +4,34 @@
 // point, as the desktop helpers do. Every mark has a tooltip; a click gives the point (and series) to the page, as the
 // ObjectSelected handlers of the desktop (point.Tag = PointNo).
 //
-// Colours were checked with the dataviz validator (scripts/validate_palette.js):
-//   ORDINAL: one blue ramp, light -> dark, for ordered classes (tolerance bands): monotone, light end 2.06:1 on white.
-//   CATEGORICAL: fixed order, never cycled; slots 2-3 are under 3:1 on white, so every chart has a table view.
+// Colours: those of the desktop (Dashboard.customColors: MediumSeaGreen, Yellow, Orange, DarkViolet, Red, DarkRed, then
+// Color.Gray), given to the series / points in their order as BarChart_2D_Fix, StackedBarChart_2D_Fix and
+// DoughnutChart_2D_Fix do. Yellow is under 3:1 on white: every chart has its table view.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtNum } from './format';
 import { t } from '../i18n';
 
-export const ORDINAL = ['#84b9f3', '#519ced', '#257de0', '#1b64be', '#0e3d7e'];
-export const CATEGORICAL = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
-export const SINGLE = '#257de0';
+export const DESKTOP = ['#3cb371', '#ffff00', '#ffa500', '#9400d3', '#ff0000', '#8b0000'];
+export const DESKTOP_OTHER = '#808080';
+export const desktopColor = (i) => DESKTOP[i] || DESKTOP_OTHER;
+export const SINGLE = DESKTOP[0];
 
-const defaultFormat = (v) => fmtNum(v, 1);
+// A colour for each item of a chart with too many items for a palette (the raw materials): spread over the hue circle
+// from a hash of the key (FNV-1a), so it looks random but a raw material keeps its colour whatever the dates, on the page
+// and on paper. Saturation and lightness stay in a band readable on white.
+export function keyColor(key) {
+  let h = 2166136261;
+  for (const ch of String(key ?? '')) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+  h >>>= 0;
+  return `hsl(${h % 360}, ${55 + ((h >>> 9) % 25)}%, ${38 + ((h >>> 17) % 15)}%)`;
+}
 
-// Rows of a desktop chart -> series and points, in the order of the rows.
+const defaultFormat = (v) => fmtNum(v);
+
+// Rows of a desktop chart -> series and points. Points in the order of the rows; series sorted by SeriesNo, as
+// StackedBarChart_2D_Fix does (tblSeries.Sort = "SeriesNo"), in natural order ("2.Tolerance" before "10.x"): a series
+// keeps its place in the stack whichever point it first appears in.
+const bySeriesNo = (a, b) => a.no.localeCompare(b.no, undefined, { numeric: true });
 export function pivot(rows = []) {
   const series = new Map();
   const points = new Map();
@@ -30,11 +44,11 @@ export function pivot(rows = []) {
     const k = `${s}\u0000${p}`;
     values.set(k, (values.get(k) || 0) + (Number(r.Value) || 0));
   });
-  return { series: [...series.values()], points: [...points.values()], value: (s, p) => values.get(`${s}\u0000${p}`) ?? 0 };
+  return { series: [...series.values()].sort(bySeriesNo), points: [...points.values()], value: (s, p) => values.get(`${s}\u0000${p}`) ?? 0 };
 }
 
-// Colour of a series: given by the page (colorOf), else by its place in the rows.
-const colorFor = (colorOf, s, i) => (colorOf ? colorOf(s, i) : CATEGORICAL[i % CATEGORICAL.length]);
+// Colour of a series: given by the page (colorOf), else the desktop colour of its place (customColors, then gray).
+const colorFor = (colorOf, s, i) => (colorOf ? colorOf(s, i) : desktopColor(i));
 
 function useWidth() {
   const ref = useRef(null);
@@ -142,15 +156,43 @@ export function ChartTable({ rows, format = defaultFormat, pointLabel = 'Mục',
 }
 
 // ---------- Doughnut (DoughnutChart_2D_Fix) ----------
+// As the desktop: the series labels "{A}: {V} ({VP:p2})" in two columns beside the doughnut, joined to their slice
+// (PieSeriesLabelPosition.TwoColumns, overlapping resolved), the legend under it (BottomOutside, LeftToRight); nothing
+// in the hole, unless the page gives centerValue / centerLabel. Too narrow for the labels: the legend only.
 
-export function DonutChart({ rows, colorOf, format = defaultFormat, centerLabel = 'Tổng', centerValue, onSelect, size = 210 }) {
+const LABEL_WIDTH = 116; // room of a column of labels
+const LABEL_STEP = 28; // two lines of a label
+
+// Labels beside the slices: each at the height of the middle of its slice, then moved apart on its side (down, then up
+// from the bottom) so that none overlaps.
+function placeLabels(arcs, cx, cy, R, height) {
+  const items = arcs.map((a) => {
+    const mid = (a.a0 + a.a1) / 2;
+    return { ...a, mid, side: Math.sin(mid) >= 0 ? 1 : -1, y: cy - (R + 12) * Math.cos(mid) };
+  });
+  [1, -1].forEach((side) => {
+    const list = items.filter((i) => i.side === side).sort((p, q) => p.y - q.y);
+    let prev = -Infinity;
+    list.forEach((i) => { i.y = Math.max(i.y, prev + LABEL_STEP, 12); prev = i.y; });
+    let next = Infinity;
+    for (let k = list.length - 1; k >= 0; k -= 1) { list[k].y = Math.min(list[k].y, next - LABEL_STEP, height - LABEL_STEP + 8); next = list[k].y; }
+  });
+  return items;
+}
+
+export function DonutChart({ rows, colorOf, format = defaultFormat, centerLabel, centerValue, onSelect, height = 230, labels = true, legend = true }) {
+  const [ref, width] = useWidth();
   const [tip, showTip, hideTip] = useTip();
   const [hover, setHover] = useState(null);
   const points = useMemo(() => rows.map((r, i) => ({
-    no: String(r.PointNo ?? i), name: r.PointName, value: Number(r.Value) || 0, color: colorFor(colorOf, { no: String(r.PointNo ?? i) }, i)
+    no: String(r.PointNo ?? i), name: r.PointName, value: Number(r.Value) || 0, color: colorFor(colorOf, { no: String(r.PointNo ?? i), name: r.PointName }, i)
   })), [rows, colorOf]);
   const total = points.reduce((a, p) => a + p.value, 0);
-  const cx = size / 2; const cy = size / 2; const R = size / 2 - 4; const r = R * 0.64;
+  const share = (v) => (total ? (v / total) * 100 : 0);
+  const withLabels = labels && width >= 2 * LABEL_WIDTH + 130;
+  const R = Math.max(30, Math.min(height / 2 - 10, withLabels ? (width - 2 * LABEL_WIDTH) / 2 - 30 : width / 2 - 4));
+  const r = R * 0.62;
+  const cx = width / 2; const cy = height / 2;
   const pt = (radius, a) => `${cx + radius * Math.sin(a)},${cy - radius * Math.cos(a)}`;
   let angle = 0;
   const arcs = points.filter((p) => p.value > 0).map((p) => {
@@ -160,40 +202,48 @@ export function DonutChart({ rows, colorOf, format = defaultFormat, centerLabel 
     const a1 = Math.min(a0 + sweep, a0 + Math.PI * 2 - 1e-4);
     const large = a1 - a0 > Math.PI ? 1 : 0;
     const d = `M${pt(R, a0)}A${R},${R} 0 ${large} 1 ${pt(R, a1)}L${pt(r, a1)}A${r},${r} 0 ${large} 0 ${pt(r, a0)}Z`;
-    return { ...p, d };
+    return { ...p, a0, a1, d };
   });
-  const share = (v) => (total ? (v / total) * 100 : 0);
+  const placed = withLabels ? placeLabels(arcs, cx, cy, R, height) : [];
   const tipFor = (e, p) => showTip(e, {
-    title: p.name, lines: [{ label: 'Giá trị', value: p.value }, { label: 'Tỷ lệ', text: `${fmtNum(share(p.value), 1)}%` }],
+    title: p.name, lines: [{ label: 'Giá trị', value: p.value }, { label: 'Tỷ lệ', text: `${fmtNum(share(p.value))}%` }],
     hint: onSelect ? 'Bấm để xem chi tiết' : ''
   });
+  const events = (p) => ({
+    className: onSelect ? 'viz-hit' : '',
+    onMouseMove: (e) => { setHover(p.no); tipFor(e, p); },
+    onMouseLeave: () => { setHover(null); hideTip(); },
+    onClick: onSelect ? () => onSelect({ point: p }) : undefined
+  });
   return (
-    <div className="viz viz-donut">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img"
-        aria-label={points.map((p) => `${t(p.name)}: ${format(p.value)}`).join(', ')}>
-        {total === 0 && <circle cx={cx} cy={cy} r={(R + r) / 2} fill="none" stroke="var(--viz-grid)" strokeWidth={R - r} />}
-        {arcs.map((a) => (
-          <path key={a.no} d={a.d} fill={a.color} stroke="var(--viz-surface)" strokeWidth="2"
-            opacity={hover && hover !== a.no ? 0.45 : 1} className={onSelect ? 'viz-hit' : ''}
-            onMouseMove={(e) => { setHover(a.no); tipFor(e, a); }} onMouseLeave={() => { setHover(null); hideTip(); }}
-            onClick={onSelect ? () => onSelect({ point: a }) : undefined} />
-        ))}
-        <text x={cx} y={cy - 4} textAnchor="middle" className="viz-center-value">{centerValue ?? format(total)}</text>
-        <text x={cx} y={cy + 16} textAnchor="middle" className="viz-center-label">{centerLabel}</text>
-      </svg>
-      <ul className="viz-donut-legend">
-        {points.map((p) => (
-          <li key={p.no}>
-            <button type="button" disabled={!onSelect} onClick={() => onSelect?.({ point: p })}
-              onMouseEnter={() => setHover(p.no)} onMouseLeave={() => setHover(null)} className={hover === p.no ? 'hover' : ''}>
-              <i style={{ background: p.color }} />
-              <span>{p.name}</span>
-              <b>{format(p.value)}</b>
-              <em>{fmtNum(share(p.value), 1)}%</em>
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div className="viz viz-donut" ref={ref}>
+      <div className="viz-donut-plot" style={{ height }}>
+        {width > 0 && (
+          <svg width={width} height={height} role="img"
+            aria-label={points.map((p) => `${t(p.name)}: ${format(p.value)} (${fmtNum(share(p.value))}%)`).join(', ')}>
+            {total === 0 && <circle cx={cx} cy={cy} r={(R + r) / 2} fill="none" stroke="var(--viz-grid)" strokeWidth={R - r} />}
+            {arcs.map((a) => (
+              <path key={a.no} d={a.d} fill={a.color} stroke="var(--viz-surface)" strokeWidth="2" opacity={hover && hover !== a.no ? 0.45 : 1} {...events(a)} />
+            ))}
+            {placed.map((l) => {
+              const x = cx + l.side * (R + 26);
+              return (
+                <g key={l.no} opacity={hover && hover !== l.no ? 0.45 : 1} {...events(l)}>
+                  <polyline className="viz-leader" stroke={l.color}
+                    points={`${pt(R + 2, l.mid)} ${cx + l.side * (R + 14)},${l.y} ${x - l.side * 4},${l.y}`} />
+                  <text x={x} y={l.y - 3} textAnchor={l.side > 0 ? 'start' : 'end'} className="viz-slice-label">
+                    <tspan x={x}>{l.name}</tspan>
+                    <tspan x={x} dy="1.2em" className="viz-slice-value">{`${format(l.value)} (${fmtNum(share(l.value))}%)`}</tspan>
+                  </text>
+                </g>
+              );
+            })}
+            {centerValue !== undefined && <text x={cx} y={cy - 4} textAnchor="middle" className="viz-center-value">{centerValue}</text>}
+            {centerLabel !== undefined && <text x={cx} y={cy + 16} textAnchor="middle" className="viz-center-label">{centerLabel}</text>}
+          </svg>
+        )}
+      </div>
+      {legend && <ChartLegend items={points.map((p) => ({ key: p.no, label: p.name, color: p.color }))} />}
       <Tip tip={tip} format={format} />
     </div>
   );
@@ -201,7 +251,8 @@ export function DonutChart({ rows, colorOf, format = defaultFormat, centerLabel 
 
 // ---------- Columns: grouped (BarChart_2D_Fix) or stacked (StackedBarChart_2D_Fix) ----------
 
-export function ColumnChart({ rows, mode = 'grouped', colorOf, format = defaultFormat, axisFormat, height = 250, onSelect, maxValue, valueLabels = 'auto', pointLabel = '' }) {
+// colorOfPoint (one series only): a colour per column instead of the colour of the series.
+export function ColumnChart({ rows, mode = 'grouped', colorOf, colorOfPoint, format = defaultFormat, axisFormat, height = 250, onSelect, maxValue, valueLabels = 'auto', pointLabel = '' }) {
   const [ref, width] = useWidth();
   const [tip, showTip, hideTip] = useTip();
   const [hover, setHover] = useState(null);
@@ -211,7 +262,7 @@ export function ColumnChart({ rows, mode = 'grouped', colorOf, format = defaultF
   const totals = points.map((p) => series.reduce((a, s) => a + value(s.no, p.no), 0));
   const peak = stacked ? Math.max(0, ...totals) : Math.max(0, ...points.flatMap((p) => series.map((s) => value(s.no, p.no))));
   const { top, ticks } = niceScale(maxValue ?? peak);
-  const tickText = axisFormat || ((v) => fmtNum(v, top < 10 ? 1 : 0));
+  const tickText = axisFormat || ((v) => fmtNum(v));
 
   const left = Math.max(28, ...ticks.map((t) => textWidth(tickText(t)) + 12));
   const plotW = Math.max(0, width - left - 8);
@@ -246,6 +297,7 @@ export function ColumnChart({ rows, mode = 'grouped', colorOf, format = defaultF
           {points.map((p, pi) => {
             const cx = left + band * pi + band / 2;
             const dim = hover && hover !== p.no;
+            const fill = (si) => (colorOfPoint && series.length === 1 ? colorOfPoint(p, pi) : colors[si]);
             let acc = 0;
             return (
               <g key={p.no} opacity={dim ? 0.45 : 1}>
@@ -258,11 +310,11 @@ export function ColumnChart({ rows, mode = 'grouped', colorOf, format = defaultF
                     if (v <= 0 || h <= 0) return null;
                     const x = cx - barW / 2;
                     return isTop
-                      ? <path key={s.no} d={columnPath(x, y1, barW, h)} fill={colors[si]} />
-                      : <rect key={s.no} x={x} y={y1} width={barW} height={h} fill={colors[si]} />;
+                      ? <path key={s.no} d={columnPath(x, y1, barW, h)} fill={fill(si)} />
+                      : <rect key={s.no} x={x} y={y1} width={barW} height={h} fill={fill(si)} />;
                   }
                   const x = cx - groupW / 2 + si * (barW + 2);
-                  return <path key={s.no} d={columnPath(x, y(v), barW, y(0) - y(v))} fill={colors[si]} />;
+                  return <path key={s.no} d={columnPath(x, y(v), barW, y(0) - y(v))} fill={fill(si)} />;
                 })}
                 {showValues && (
                   <text x={cx} y={y(totals[pi]) - 6} textAnchor="middle" className="viz-value">{format(totals[pi])}</text>
@@ -299,7 +351,7 @@ export function StackedShareBars({ rows, colorOf, format = defaultFormat, onSele
           <div key={p.no} className={`viz-share-row ${onSelect ? 'viz-hit' : ''}`} onClick={onSelect ? () => onSelect({ point: p }) : undefined}
             onMouseMove={(e) => showTip(e, {
               title: p.name,
-              lines: series.map((s, i) => ({ label: s.name, color: colors[i], text: `${format(value(s.no, p.no))} · ${fmtNum(total ? (value(s.no, p.no) / total) * 100 : 0, 1)}%` })),
+              lines: series.map((s, i) => ({ label: s.name, color: colors[i], text: `${format(value(s.no, p.no))} · ${fmtNum(total ? (value(s.no, p.no) / total) * 100 : 0)}%` })),
               hint: onSelect ? 'Bấm để xem chi tiết' : ''
             })}
             onMouseLeave={hideTip}>
@@ -316,6 +368,33 @@ export function StackedShareBars({ rows, colorOf, format = defaultFormat, onSele
   );
 }
 
+// ---------- Ranked horizontal bars: one value per row, the length against the largest (a list ordered by the page) ----------
+
+// colorOf(point, index): a colour per row (else color for all).
+export function RankBars({ rows, format = defaultFormat, onSelect, maxHeight = 320, color = SINGLE, colorOf, valueLabel = 'Giá trị' }) {
+  const [tip, showTip, hideTip] = useTip();
+  const { series, points, value } = useMemo(() => pivot(rows), [rows]);
+  const items = points.map((p, i) => ({ ...p, v: series.reduce((a, s) => a + value(s.no, p.no), 0), color: colorOf ? colorOf(p, i) : color }));
+  const max = Math.max(0, ...items.map((i) => i.v));
+  return (
+    <div className="viz viz-share" style={{ maxHeight }}>
+      {items.length === 0 && <p className="ui-section-note">Không có dữ liệu.</p>}
+      {items.map((p) => (
+        <div key={p.no} className={`viz-share-row ${onSelect ? 'viz-hit' : ''}`} onClick={onSelect ? () => onSelect({ point: p }) : undefined}
+          onMouseMove={(e) => showTip(e, { title: p.name, lines: [{ label: valueLabel, value: p.v, color: p.color }], hint: onSelect ? 'Bấm để xem chi tiết' : '' })}
+          onMouseLeave={hideTip}>
+          <span className="viz-share-label" title={p.name}>{p.name}</span>
+          <span className="viz-share-track viz-rank-track" role="img" aria-label={`${p.name}: ${format(p.v)}`}>
+            <i style={{ width: `${max ? (p.v / max) * 100 : 0}%`, background: p.color }} />
+          </span>
+          <span className="viz-share-total">{format(p.v)}</span>
+        </div>
+      ))}
+      <Tip tip={tip} format={format} />
+    </div>
+  );
+}
+
 // ---------- Meter (server CPU / RAM / disk) ----------
 
 // Severity carried by the fill (accent -> warning -> danger), with the figure and a word, never colour alone.
@@ -327,7 +406,7 @@ export function Meter({ label, value, warn = 75, danger = 90, hint }) {
     <div className={`viz-meter is-${level}`}>
       <div className="viz-meter-head">
         <span>{label}</span>
-        <b>{fmtNum(v, 1)}%</b>
+        <b>{fmtNum(v)}%</b>
       </div>
       <span className="viz-meter-track" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={v} aria-label={label}>
         <i style={{ width: `${v}%` }} />

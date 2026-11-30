@@ -65,12 +65,12 @@ export const CONFIG_TABS = [
       { key: 'DatabaseName', label: 'Tên CSDL', type: 'code' },
       { key: 'Year', label: 'Năm', type: 'text' },
       { key: 'Month', label: 'Tháng', type: 'int' },
-      { key: 'DataFile', label: 'Data (MB)', type: 'num', digits: 1 },
-      { key: 'LogFile', label: 'Log (MB)', type: 'num', digits: 1 },
-      { key: 'DeviationData', label: 'Tăng data (MB)', type: 'num', digits: 1 },
-      { key: 'DeviationLog', label: 'Tăng log (MB)', type: 'num', digits: 1 },
-      { key: 'PercentData', label: 'Tăng data (%)', type: 'pct', digits: 2 },
-      { key: 'PercentLog', label: 'Tăng log (%)', type: 'pct', digits: 2 },
+      { key: 'DataFile', label: 'Data (MB)', type: 'num' },
+      { key: 'LogFile', label: 'Log (MB)', type: 'num' },
+      { key: 'DeviationData', label: 'Tăng data (MB)', type: 'num' },
+      { key: 'DeviationLog', label: 'Tăng log (MB)', type: 'num' },
+      { key: 'PercentData', label: 'Tăng data (%)', type: 'pct' },
+      { key: 'PercentLog', label: 'Tăng log (%)', type: 'pct' },
       { key: 'UserModified', label: 'Thực hiện bởi' },
       activeColumn('Status', 'Kích hoạt')
     ],
@@ -104,10 +104,10 @@ export const CONFIG_TABS = [
     columns: [
       { key: 'PCName', label: 'Máy chủ', type: 'code' },
       { key: 'PostingDate', label: 'Ghi nhận lúc', type: 'datetime' },
-      { key: 'CPUPercentage', label: 'CPU (%)', type: 'num', digits: 1 },
-      { key: 'RAMPercentage', label: 'RAM (%)', type: 'num', digits: 1 },
-      { key: 'DiskCapacityData', label: 'Ổ dữ liệu (%)', type: 'num', digits: 1 },
-      { key: 'DiskCapacitySystem', label: 'Ổ hệ thống (%)', type: 'num', digits: 1 },
+      { key: 'CPUPercentage', label: 'CPU (%)', type: 'num' },
+      { key: 'RAMPercentage', label: 'RAM (%)', type: 'num' },
+      { key: 'DiskCapacityData', label: 'Ổ dữ liệu (%)', type: 'num' },
+      { key: 'DiskCapacitySystem', label: 'Ổ hệ thống (%)', type: 'num' },
       { key: 'TargetPath', label: 'Thư mục log', className: 'path-text' },
       { key: 'UserModified', label: 'Thực hiện bởi' },
       activeColumn('Status', 'Kích hoạt')
@@ -125,10 +125,10 @@ export const CONFIG_TABS = [
 
 export const PARTITION_COLUMNS = [
   { key: 'PartitionName', label: 'Phân vùng', type: 'code' },
-  { key: 'TotalSize', label: 'Dung lượng (GB)', type: 'num', digits: 0 },
-  { key: 'UsedSpace', label: 'Đã dùng (GB)', type: 'num', digits: 1 },
-  { key: 'FreeSpace', label: 'Còn trống (GB)', type: 'num', digits: 1 },
-  { key: 'UsedPercent', label: 'Đã dùng (%)', type: 'pct', digits: 1 }
+  { key: 'TotalSize', label: 'Dung lượng (GB)', type: 'num' },
+  { key: 'UsedSpace', label: 'Đã dùng (GB)', type: 'num' },
+  { key: 'FreeSpace', label: 'Còn trống (GB)', type: 'num' },
+  { key: 'UsedPercent', label: 'Đã dùng (%)', type: 'pct' }
 ];
 
 export const valuesOf = (tab, row) => Object.fromEntries(tab.fields.map((f) => {
